@@ -156,24 +156,44 @@ export const ValidationErrorsWarning = ({
   )
 }
 
-const getWarningTitle = (warning: ProjectUpgradeEligibilityWarning): string => {
+const getWarningTitle = (warning: ProjectUpgradeEligibilityWarning): string | undefined => {
   switch (warning.type) {
     case 'pg_graphql_introspection_change':
       return 'GraphQL introspection will be disabled by default after upgrade'
+    case 'ltree_reindex_required':
+      return 'ltree indexes must be reindexed after this upgrade'
+    case 'operator_estimator_gate':
+      return 'Custom operators may need attention after this upgrade'
+    default:
+      // Unknown/newer warning type (e.g. platform deployed ahead of Studio) —
+      // render nothing rather than risk a broken admonition.
+      return undefined
   }
 }
 
-const getWarningDescription = (warning: ProjectUpgradeEligibilityWarning): string => {
+const getWarningDescription = (warning: ProjectUpgradeEligibilityWarning): string | undefined => {
   switch (warning.type) {
     case 'pg_graphql_introspection_change':
       return 'After upgrading, queries to `__schema` and `__type` will return an error unless introspection is explicitly re-enabled on the schema. Regular data queries are not affected.'
+    case 'ltree_reindex_required':
+      return 'After upgrading, ltree indexes on this database can return incomplete results until they are rebuilt. Run `REINDEX INDEX CONCURRENTLY` on the affected indexes — this runs online with no downtime.'
+    case 'operator_estimator_gate':
+      return 'After upgrading, recreating an operator that references a non-built-in selectivity estimator (for example during a restore or branch) requires superuser and may fail. Most projects are not affected.'
+    default:
+      return undefined
   }
 }
 
-const getWarningLink = (warning: ProjectUpgradeEligibilityWarning): string => {
+const getWarningLink = (warning: ProjectUpgradeEligibilityWarning): string | undefined => {
   switch (warning.type) {
     case 'pg_graphql_introspection_change':
       return `${DOCS_URL}/guides/platform/upgrading#upgrading-to-pg_graphql-160`
+    case 'ltree_reindex_required':
+      return `${DOCS_URL}/guides/platform/upgrading#ltree-indexes-require-reindexing-after-upgrade`
+    case 'operator_estimator_gate':
+      return `${DOCS_URL}/guides/platform/upgrading#custom-operator-selectivity-estimators`
+    default:
+      return undefined
   }
 }
 
@@ -184,18 +204,29 @@ export const ValidationWarningsAdmonition = ({
 }) => {
   if (warnings.length === 0) return null
 
-  return warnings.map((warning, idx) => (
-    <Admonition
-      key={`${warning.type}-${idx}`}
-      type="default"
-      title={getWarningTitle(warning)}
-      description={getWarningDescription(warning)}
-    >
-      <Button asChild type="default" className="mt-2">
-        <Link href={getWarningLink(warning)} target="_blank" rel="noreferrer">
-          Read upgrade notes
-        </Link>
-      </Button>
-    </Admonition>
-  ))
+  return warnings.map((warning, idx) => {
+    const title = getWarningTitle(warning)
+    // Skip any warning type the dashboard has no copy for (forward-compatible
+    // if the API ever sends a type this build doesn't know about).
+    if (!title) return null
+
+    const link = getWarningLink(warning)
+
+    return (
+      <Admonition
+        key={`${warning.type}-${idx}`}
+        type="default"
+        title={title}
+        description={getWarningDescription(warning)}
+      >
+        {link && (
+          <Button asChild type="default" className="mt-2">
+            <Link href={link} target="_blank" rel="noreferrer">
+              Read upgrade notes
+            </Link>
+          </Button>
+        )}
+      </Admonition>
+    )
+  })
 }
